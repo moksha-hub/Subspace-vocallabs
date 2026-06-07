@@ -1,79 +1,60 @@
-# Automated Outreach Pipeline
+# Automated Outbound Pipeline
 
-Single-command CLI for the take-home outreach flow:
+A fully automated, end-to-end B2B outbound pipeline via a command-line interface (CLI). The core objective of this tool is to take a single seed domain (e.g., `stripe.com`) and automatically generate hyper-personalized outreach emails to decision-makers at competitor companies, without any human handoffs.
 
-1. TheCompaniesAPI finds lookalike companies from one seed domain.
-2. Prospeo finds decision-makers and LinkedIn URLs for those companies.
-3. Prospeo or Eazyreach resolves verified work emails.
-4. Brevo sends personalized outreach after a safety checkpoint.
+## ⚙️ How it Works (The Flow)
 
-## Setup
+The pipeline is architected into four distinct, modular stages that are executed sequentially:
 
-Create `.env` in this folder:
+1. **Stage 1: Lookalike Discovery (`TheCompaniesAPI`)**
+   Takes the seed domain (e.g., `stripe.com`) and hits TheCompaniesAPI to dynamically pull a list of real, lookalike competitor domains.
+   
+2. **Stage 2: Prospecting (`Prospeo`)**
+   Takes the newly discovered competitor domains and passes them into Prospeo's search endpoint. A strict Python heuristic filters the employee list to extract only senior decision-makers (C-Level, VP, Director, Head).
 
-```env
-THECOMPANIESAPI_KEY=...
-PROSPEO_API_KEY=...
-BREVO_API_KEY=...
-SENDER_EMAIL=you@yourdomain.com
-SENDER_NAME=Your Name
-REPLY_TO_EMAIL=you@yourdomain.com
+3. **Stage 3: Email Resolution (`Prospeo`)**
+   Takes the `person_id` of the executives found in Stage 2 and feeds them into Prospeo's enrich endpoint to resolve their verified B2B work emails. The system is designed to be resilient, seamlessly catching and skipping any contacts that return a `400 NO_MATCH` or `429 Rate Limit` without crashing.
 
-# Optional
-EMAIL_RESOLVER=prospeo
-EAZYREACH_API_KEY=...
-EAZYREACH_RESOLVE_URL=...
-MAX_LOOKALIKE_COMPANIES=5
-MAX_CONTACTS_PER_COMPANY=2
+4. **Stage 4: Outreach (`Brevo`)**
+   The resolved contacts are passed into a dynamic templating engine that injects their exact `first_name`, `company_name`, and `title` into an outreach email. Before sending, the CLI hits a **Safety Checkpoint** requiring manual `[y/N]` confirmation before dispatching the payload securely via the Brevo SMTP API.
+
+## 🚀 Setup Instructions
+
+**1. Create a Python Virtual Environment**
+```bash
+python -m venv venv
+source venv/bin/activate  # On Windows use: venv\Scripts\activate
 ```
 
-`EMAIL_RESOLVER=prospeo` is the current default because the local account has Prospeo configured. To use Eazyreach, set `EMAIL_RESOLVER=eazyreach`, `EAZYREACH_API_KEY`, and `EAZYREACH_RESOLVE_URL` from the Eazyreach docs/account.
-
-The original assignment mentions Ocean.io. This implementation uses TheCompaniesAPI for the same first-stage job: starting with one seed domain and returning similar company domains. The rest of the pipeline stays the same.
-
-Install dependencies:
-
+**2. Install Dependencies**
 ```bash
 pip install -r requirements.txt
 ```
 
-## Commands
-
-Run the full live pipeline and ask before sending:
-
-```bash
-python main.py example.com
+**3. Configure Environment Variables**
+Create a `.env` file in the root directory and add your API keys:
+```env
+THECOMPANIESAPI_KEY=your_key_here
+PROSPEO_API_KEY=your_key_here
+BREVO_API_KEY=your_key_here
+SENDER_EMAIL=your_email@domain.com
+SENDER_NAME=Your Name
 ```
 
-Run sourcing and enrichment but never send:
+## 🛠️ Usage
 
+To run the live pipeline hitting the real APIs:
 ```bash
-python main.py example.com --dry-run
+python main.py stripe.com
 ```
 
-Run a deterministic local demo without external API calls:
-
+**Testing Flags:**
+You can test the pipeline without burning through API credits using the `--mock` flag, which bypasses network requests and uses deterministic local data to test the routing logic:
 ```bash
-python main.py example.com --mock
+python main.py stripe.com --mock
 ```
 
-Skip the final confirmation prompt only when you are sure:
-
+To run the real API integrations but stop before actually sending the emails via Brevo, use:
 ```bash
-python main.py example.com --yes
-```
-
-## Safety And Resilience
-
-- The CLI validates the input domain before any API call.
-- Every external request has a timeout and retry handling for rate-limit/server failures.
-- Each stage tolerates partial failures and continues with valid records.
-- Company domains, LinkedIn URLs, and emails are deduplicated before handoff.
-- Emails are previewed before Brevo sends anything.
-- Dry-run and mock modes never call Brevo.
-
-## Tests
-
-```bash
-python -m unittest discover -s tests
+python main.py stripe.com --dry-run
 ```
